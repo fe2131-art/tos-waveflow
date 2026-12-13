@@ -1,0 +1,150 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # WaveFlow Server 2.5.0 is a
+    # self-hosted music server in one
+    # Rust binary: a built-in web
+    # player, library scanning,
+    # playlists and mixes, on-the-fly
+    # transcoding with the ffmpeg in
+    # the image, and the OpenSubsonic
+    # API for music apps. Packaged
+    # from the upstream author's own
+    # Docker Hub image
+    # instazdll/waveflow-server:2.5.0,
+    # version-pinned for amd64 and
+    # arm64 (verified from the Docker
+    # Hub API), not latest. One
+    # container with an embedded
+    # SQLite database; no external
+    # database or service is needed.
+    # Licence: AGPL-3.0-only (upstream
+    # LICENSE bundled verbatim as
+    # upstream-LICENSE.txt). The
+    # WaveFlow name belongs to its
+    # owner; this package runs the
+    # unmodified upstream image under
+    # its own name and does not
+    # suggest endorsement by the
+    # upstream author. The icon is
+    # drawn for this package and is
+    # not the upstream logo.
+    image: instazdll/waveflow-server:2.5.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Runs as the unprivileged user
+    # 1000 from the start, with no
+    # root phase: upstream's entry
+    # script explicitly supports a
+    # non-root start and then runs
+    # the server binary directly.
+    # The binary is world-executable
+    # in the image and every write
+    # target is inside the app data
+    # folder mounted at /data.
+    user: "1000:1000"
+    # Everything WaveFlow stores
+    # lives in the app data folder:
+    # music/ (copy your music there,
+    # in artist/album subfolders; the
+    # first library is registered
+    # from it at setup), waveflow.db
+    # (accounts, library index,
+    # playlists, settings),
+    # instance.key, artwork/ and
+    # transcode-cache/. Deleting the
+    # app data folder deletes them
+    # all, including music copied
+    # into music/ (disclosed in all
+    # 26 languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__:/data
+    # Web port only (4533 inside the
+    # container, the image's own
+    # port): open http://<NAS>:19022/
+    # and create the first account
+    # with the setup token below.
+    # This is plain HTTP with no TLS
+    # of its own: keep it on a
+    # trusted LAN or behind your own
+    # reverse proxy or VPN, and do
+    # not expose it directly to the
+    # internet. Only this one host
+    # port is published.
+    ports:
+      - "19022:4533"
+    # Authentication: there is no
+    # default account and no open
+    # registration. Until the first
+    # account exists, the server
+    # writes a one-time setup token
+    # to setup-token in the app data
+    # folder (owner-only, never
+    # printed to the log); open that
+    # file with the NAS file manager
+    # and enter the token on the
+    # setup screen to create the
+    # administrator account, so
+    # there is no claim window. The
+    # token stops working and the
+    # file is deleted once the first
+    # account exists; further
+    # accounts are created by the
+    # administrator. No credential
+    # is packaged in this file.
+    # Third-party API disclosure:
+    # at its defaults the server
+    # sends nothing on its own, and
+    # this package also turns the
+    # update check, remote station
+    # artwork and the ListenBrainz
+    # scrobble destination off.
+    # Metadata enrichment (Last.fm,
+    # Deezer, TheAudioDB), LRCLIB
+    # lyrics, scrobbling, podcasts
+    # and OIDC sign-in need operator
+    # settings that are not
+    # configured here, so none of
+    # those services is contacted.
+    # No analytics or telemetry is
+    # sent.
+    environment:
+      - WAVEFLOW_DATA_DIR=/data
+      - WAVEFLOW_BIND=0.0.0.0:4533
+      - WAVEFLOW_MUSIC_DIR=/data/music
+      - WAVEFLOW_UPDATE_CHECK=off
+      - WAVEFLOW_REMOTE_ARTWORK=off
+      - WAVEFLOW_SCROBBLE_LISTENBRAINZ_URL=
+      - HOME=/data
+    # Create the music folder before
+    # first setup so the first
+    # library is registered from it,
+    # then run the upstream entry
+    # script (non-root: it execs the
+    # server binary directly).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mkdir -p /data/music
+        exec waveflow-server serve
+    healthcheck:
+      # Real probe: the binary's own
+      # health command asks its
+      # /ready endpoint on
+      # WAVEFLOW_BIND (the image has
+      # no wget or curl); it exits 0
+      # only when the web stack and
+      # database answer. This is the
+      # upstream image's own
+      # healthcheck, restated here.
+      test: ["CMD", "waveflow-server", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 19022
+    protocol: http
